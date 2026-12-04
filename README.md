@@ -1,95 +1,43 @@
-# notifications-ms — Microservicio de Notificaciones (Pedidos360)
+# Pedidos360 · notifications-ms
 
-Envía correos de confirmación de pedido, disparados automáticamente por un
-evento de RabbitMQ, y expone además un endpoint para probar el envío
-directamente desde Postman.
+Microservicio de **notificaciones por correo**. Envía correos reales por **Gmail SMTP**.
 
-## Stack
-- Java 21, Spring Boot 4.1.1
-- `spring-boot-starter-mail` (JavaMailSender, SMTP de Gmail)
-- `spring-boot-starter-amqp` (consume el evento `pedido.creado`)
-- Seguridad OAuth2 Resource Server (mismo esquema multi-tenant que el resto)
+- **Puerto:** 8084
+- **Stack:** Java 21 · Spring Boot 4.1.1 · Maven · JavaMailSender · RabbitMQ
+
+## Funciones
+
+| Método | Ruta | Acceso | Descripción |
+|---|---|---|---|
+| POST | `/api/notificaciones/enviar` | Autenticado | Envía un correo de prueba (útil desde Postman) |
+
+### Mensajería
+- **Consume:** cola `notificaciones.enviar-correo` (routing key `pedido.creado`, exchange `pedidos.eventos`).
+- Envía un correo HTML de **confirmación de pedido** al email del usuario que viene en el evento.
 
 ## Variables de entorno
 
 | Variable | Descripción |
 |---|---|
-| `GMAIL_USERNAME` | Tu correo de Gmail (el remitente) |
-| `GMAIL_APP_PASSWORD` | La "contraseña de aplicación" de 16 caracteres (NO tu contraseña normal) — genera una en https://myaccount.google.com/apppasswords |
-| `RABBITMQ_HOST` | IP privada de `pedidos360-rabbitmq` |
-| `RABBITMQ_PASSWORD` | Password del usuario de RabbitMQ |
-| `AZURE_CLIENT_ID` | Client ID de `Pedidos360-API` |
+| `SERVER_PORT` | Por defecto 8084 |
+| `GMAIL_USERNAME` | Cuenta Gmail remitente |
+| `GMAIL_APP_PASSWORD` | **Contraseña de aplicación** de Google (no la contraseña de la cuenta) |
+| `AZURE_CLIENT_ID` · `AZURE_API_AUDIENCE` | Validación de tokens |
+| `RABBITMQ_*` | Conexión a RabbitMQ |
 | `FRONTEND_URL` | Origen permitido por CORS |
 
-## Requisito previo en tu cuenta de Google
+> Para generar la contraseña de aplicación: cuenta Google → Seguridad → Verificación en 2 pasos → Contraseñas de aplicaciones. Nunca la subas al repositorio.
 
-1. Activa la verificación en 2 pasos: https://myaccount.google.com/security
-2. Genera una contraseña de aplicación: https://myaccount.google.com/apppasswords
-3. Usa esa contraseña (no la de tu cuenta) en `GMAIL_APP_PASSWORD`
-
-## Ejecución con Docker
+## Ejecución
 
 ```bash
-docker build -t pedidos360/notifications-ms .
-docker run -d --restart unless-stopped --name notifications-ms -p 8084:8084 \
-  -e AZURE_CLIENT_ID=11ca102e-9f51-438c-94d6-5c0bf54920b7 \
-  -e FRONTEND_URL=https://wwg5c7u2qk.execute-api.us-east-1.amazonaws.com \
-  -e RABBITMQ_HOST=<ip-privada-rabbitmq> \
-  -e RABBITMQ_PASSWORD=<password-rabbitmq> \
-  -e GMAIL_USERNAME=tu_correo@gmail.com \
-  -e GMAIL_APP_PASSWORD=xxxxxxxxxxxxxxxx \
-  pedidos360/notifications-ms
+./mvnw spring-boot:run
+
+docker build -t pedidos360-notifications-ms .
+docker rm -f notifications-ms
+docker run -d --name notifications-ms --restart unless-stopped -p 8084:8084 \
+  --env-file notifications.env pedidos360-notifications-ms
 ```
 
-## Modo local (sin Azure AD)
-
-```bash
-docker run -d --name notifications-ms -p 8084:8084 \
-  -e SPRING_PROFILES_ACTIVE=local \
-  -e RABBITMQ_HOST=<ip-privada-rabbitmq> \
-  -e RABBITMQ_PASSWORD=<password-rabbitmq> \
-  -e GMAIL_USERNAME=tu_correo@gmail.com \
-  -e GMAIL_APP_PASSWORD=xxxxxxxxxxxxxxxx \
-  pedidos360/notifications-ms
-```
-
-## Endpoints
-
-| Método | Ruta | Autorización |
-|---|---|---|
-| POST | `/api/notificaciones/enviar` | Cualquier usuario autenticado |
-
-## Prueba directa desde Postman (requisito del enunciado)
-
-```json
-POST http://<ip>:8084/api/notificaciones/enviar
-Authorization: Bearer <token>
-Content-Type: application/json
-
-{
-  "to": "destinatario@ejemplo.com",
-  "subject": "Prueba desde Postman",
-  "body": "Este es un correo de prueba enviado directamente, sin pasar por RabbitMQ."
-}
-```
-
-## Flujo automático (vía RabbitMQ)
-
-1. `pedidos-ms` confirma un pedido → publica `pedido.creado`
-2. `notifications-ms` consume el evento desde la cola
-   `notificaciones.enviar-correo`
-3. Envía un correo HTML con el detalle del pedido al `emailUsuario` del
-   evento
-
-Si el envío falla (ej. correo inválido), se registra el error en el log —
-**no** se reintenta indefinidamente ni se revierte el pedido.
-
-## Notas de arquitectura
-
-- Reutiliza el patrón `EmailService`/`EmailController` del ejemplo visto en
-  clase, solo adaptado a Spring Boot 4 y con `application.yml` en vez de
-  `.properties`.
-- No tiene base de datos propia — es un microservicio sin estado, solo envía
-  correos.
-- El endpoint de prueba y el listener usan el mismo `EmailService`, pero uno
-  manda texto plano (`enviarCorreo`) y el otro HTML (`enviarCorreoHtml`).
+## Dependencias
+RabbitMQ · Gmail SMTP.
